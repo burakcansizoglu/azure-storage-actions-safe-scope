@@ -1,0 +1,30 @@
+{
+  "identity": {
+    "type": "SystemAssigned"
+  },
+  "location": "northeurope",
+  "tags": {
+    "RunId": "nx-blog-20261211-az",
+    "Purpose": "NextrazenBlogLab"
+  },
+  "properties": {
+    "description": "Synthetic canary tags; no delete or immutability operation",
+    "enabled": true,
+    "action": {
+      "if": {
+        "condition": "[[and(equals(Container.Name, 'fixtures'), endsWith_cs(Name, '.json'))]]",
+        "operations": [
+          {
+            "name": "SetBlobTags",
+            "parameters": {
+              "stage": "raw",
+              "review": "canary"
+            },
+            "onSuccess": "continue",
+            "onFailure": "break"
+          }
+        ]
+      }
+    }
+  }
+}

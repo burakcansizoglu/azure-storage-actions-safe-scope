@@ -1,0 +1,38 @@
+---
+- name: Inspect a completed Azure Storage Actions fixture run
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    lab_root: "{{ playbook_dir }}/.."
+  tasks:
+    - name: Read mock assertions from actual API observations
+      ansible.builtin.set_fact:
+        mock_result: "{{ lookup('file', lab_root + '/verification/mockrun-assertions.json') | from_json }}"
+        real_result: "{{ lookup('file', lab_root + '/verification/runonce-assertions.json') | from_json }}"
+        cleanup_result: "{{ lookup('file', lab_root + '/verification/cleanup-receipt.json') | from_json }}"
+        raw_mock: "{{ (lookup('file', lab_root + '/verification/nexmock-reports-latest.json') | from_json).result.value | last }}"
+        raw_real: "{{ (lookup('file', lab_root + '/verification/nexreal-reports-latest.json') | from_json).result.value | last }}"
+        tags_before: "{{ lookup('file', lab_root + '/verification/blob-tags-before.json') | from_json }}"
+        tags_mock: "{{ lookup('file', lab_root + '/verification/blob-tags-after-mockrun.json') | from_json }}"
+        tags_real: "{{ lookup('file', lab_root + '/verification/blob-tags-after-runonce.json') | from_json }}"
+    - name: Independently compare raw service results and fixture tag reads
+      ansible.builtin.assert:
+        that:
+          - raw_mock.properties.runResult == 'Succeeded'
+          - raw_real.properties.runResult == 'Succeeded'
+          - tags_before == tags_mock
+          - tags_before | length == 6
+          - tags_real | selectattr('tags.review', 'defined') | map(attribute='name') | sort | list == ['alpha.json', 'beta.json', 'folder/delta.json']
+    - name: Require observed targeting and complete resource-group cleanup
+      ansible.builtin.assert:
+        that:
+          - mock_result.status == 'passed'
+          - mock_result.mock_did_not_mutate | bool
+          - real_result.status == 'passed'
+          - real_result.expected_operated_objects == 3
+          - cleanup_result.status == 'passed'
+          - cleanup_result.resource_group_absent | bool
+          - cleanup_result.tagged_resources_remaining == 0
+          - cleanup_result.lab_data_role_assignments_remaining | length == 0
+        fail_msg: "The lab is incomplete or left resources behind; inspect the original receipts."
