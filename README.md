@@ -10,7 +10,7 @@ A reversible six-blob lab. Local Python and Azure CLI orchestrate a managed Azur
 
 ## Observed result
 
-The observed mock and real runs each targeted five scoped objects and reported three simulated/real successful operations, with zero failed operations. Independent blob-tag checks verified that only the three intended objects changed. The recorded cleanup remains open: one task retains a stale assignment reference after its account was deleted. Both deletion and a documented enabled-only PATCH were rejected. The corrected cleanup waits for task-side references to disappear and deletes the task before the account; that full replacement lifecycle has not been rerun.
+The observed mock and real runs each targeted five scoped objects and reported three simulated/real successful operations, with zero failed operations. Independent blob-tag checks verified that only the three intended objects changed. The orphaned assignment was subsequently recovered by recreating its empty parent account and deleting the completed assignment directly, then verifying reference removal before deleting the task/account/RG. Final lab resource and data-role checks passed. The corrected cleanup serializes terminal assignment deletion and verifies task-side references before deleting the task and account; its full replacement create-to-cleanup lifecycle has not been rerun.
 
 ## Reproduce
 

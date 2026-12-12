@@ -28,6 +28,7 @@ class CleanupOrderTests(unittest.TestCase):
             "resource_group_created": True, "cleanup_verified": False}
         self.events = []
         self.commands = []
+        self.role_assignments = []
         self.deleted = []
         self.polls = {}
         self.mode = "success"
@@ -107,7 +108,7 @@ class CleanupOrderTests(unittest.TestCase):
             return None
         if args[:2] == ["group", "exists"]:return False
         if args[:2] == ["resource", "list"]:return []
-        if args[:3] == ["role", "assignment", "list"]:return []
+        if args[:3] == ["role", "assignment", "list"]:return list(self.role_assignments)
         raise AssertionError(f"Unexpected Azure command in offline test: {args}")
 
     def invoke(self):
@@ -165,6 +166,27 @@ class CleanupOrderTests(unittest.TestCase):
             self.invoke()
         self.assertEqual(self.commands, [])
         self.assert_parent_resources_preserved()
+
+    def test_already_absent_recorded_grant_is_skipped_and_owner_preserved(self):
+        stale_id = lab.accountid(self.state) + "/providers/Microsoft.Authorization/roleAssignments/absent-lab-grant"
+        lab.write("task-data-role.json", {"result": {"id": stale_id,
+            "scope": lab.accountid(self.state),
+            "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/4bad4d9e-2a13-4888-94bb-c8432f6f3040",
+            "principalId": "offline-task-identity"}})
+        owner = {"id": "/subscriptions/" + lab.SUB + "/providers/Microsoft.Authorization/roleAssignments/preexisting-owner",
+            "scope": "/subscriptions/" + lab.SUB,
+            "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
+            "principalId": "offline-owner"}
+        self.role_assignments = [owner]
+        self.invoke()
+        receipt = json.loads((self.output / "cleanup-receipt.json").read_text())
+        self.assertEqual(receipt["status"], "passed")
+        self.assertEqual(receipt["lab_data_role_assignments_already_absent"], [stale_id])
+        self.assertEqual(receipt["lab_data_role_assignments_deleted"], [])
+        self.assertEqual(receipt["lab_data_role_assignments_remaining"], [])
+        self.assertFalse(any(args[:3] == ["role", "assignment", "delete"] for args in self.commands))
+        self.assertEqual(self.role_assignments, [owner])
+        self.assertTrue(self.state["cleanup_verified"])
 
 
 if __name__ == "__main__":

@@ -159,7 +159,7 @@ def run(s,kind):
         az(blob_cmd(s,['blob','download','--container-name','reports','--name',b['name'],'--file',str(dest/f'{kind.lower()}-{i}{suffix}'),'--overwrite','true']))
     print(json.dumps({'stage':kind+'-verified','fixture_count':len(after)}),flush=True)
 def cleanup(s):
-    result={'started_at':now(),'resource_group':s['resource_group'],'provider_restorations':{},'lab_data_role_assignments_deleted':[],'lab_assignments_deleted':[]}
+    result={'started_at':now(),'resource_group':s['resource_group'],'provider_restorations':{},'lab_data_role_assignments_deleted':[],'lab_data_role_assignments_already_absent':[],'lab_assignments_deleted':[]}
     # Remove assignment references before deleting the task/account or its data permissions.
     for name in ('nexmock','nexreal'):
         existing=rest('get',assignmenturl(s,name),okay=True)
@@ -203,14 +203,23 @@ def cleanup(s):
         result['task_absent_before_account_deletion']=True
     # Delete only data-role grants whose recorded scope is this exact owned account.
     # Subscription Owner/delegation assignments created by the user are never targets.
+    current_roles={r['id'].lower():r for r in az(['role','assignment','list','--all'],'cleanup-data-roles-before.json')}
+    tracked_role_ids=set()
     for filename in ('task-data-role.json','caller-data-role.json'):
         path=OUT/filename
         if not path.exists():continue
         role=json.loads(path.read_text()).get('result') or {}
         if role.get('scope','').lower()!=accountid(s).lower():continue
         if not role.get('roleDefinitionId','').lower().endswith('/4bad4d9e-2a13-4888-94bb-c8432f6f3040'):raise RuntimeError('Unexpected role definition in lab cleanup record')
-        az(['role','assignment','delete','--ids',role['id']])
-        result['lab_data_role_assignments_deleted'].append(role['id'])
+        tracked_role_ids.add(role['id'].lower())
+        current=current_roles.get(role['id'].lower())
+        if current is None:
+            result['lab_data_role_assignments_already_absent'].append(role['id'])
+            continue
+        if current.get('scope','').lower()!=accountid(s).lower() or not current.get('roleDefinitionId','').lower().endswith('/4bad4d9e-2a13-4888-94bb-c8432f6f3040'):raise RuntimeError('Current role assignment is not the owned lab data grant')
+        if role.get('principalId') and current.get('principalId')!=role['principalId']:raise RuntimeError('Current role assignment principal differs from lab record')
+        az(['role','assignment','delete','--ids',current['id']])
+        result['lab_data_role_assignments_deleted'].append(current['id'])
     if s.get('resource_group_created'):
         actual=az(['group','show','--name',s['resource_group']],okay=True)
         if actual and actual.get('tags',{}).get('RunId')!=s['run_id']:raise RuntimeError('Cleanup ownership mismatch; refusing group delete')
@@ -223,7 +232,7 @@ def cleanup(s):
     remaining=az(['resource','list','--tag','RunId='+s['run_id']],'cleanup-tagged-resource-query.json')
     result['tagged_resources_remaining']=len(remaining)
     assignments=az(['role','assignment','list','--all'])
-    result['lab_data_role_assignments_remaining']=[r['id'] for r in assignments if r['id'] in result['lab_data_role_assignments_deleted']]
+    result['lab_data_role_assignments_remaining']=[r['id'] for r in assignments if r['id'].lower() in tracked_role_ids]
     for provider,original in s['providers'].items():
         resources=[r for r in az(['resource','list']) if r.get('type','').lower().startswith(provider.lower()+'/')]
         if original=='NotRegistered' and not resources:
