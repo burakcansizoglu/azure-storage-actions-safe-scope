@@ -2,6 +2,8 @@
 
 A reversible six-blob lab. Local Python and Azure CLI orchestrate a managed Azure Storage Actions task, an account-scoped managed identity, mock evaluation and a separate real tag operation.
 
+[Nextrazen walkthrough · How to scope an Azure Storage Actions task and verify which blobs changed](https://www.nextrazen.com/blog/azure-storage-actions-from-zero-tasks-assignments-and-safe-scope)
+
 ## Architecture and operating flow
 
 ![Lab architecture and verification boundaries](drawings/architecture-animated.webp)
